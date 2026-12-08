@@ -36,3 +36,6 @@
 (call_expression
   function: (identifier) @function_name
 ) @call.outer
+
+; References in imports don't need to be changed
+(use_declaration) @reference.ignore

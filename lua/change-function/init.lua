@@ -259,6 +259,35 @@ local function get_node_at(bufnr, pos)
   })
 end
 
+---Whether the reference at the position is inside of a node with the
+---`@reference.ignore` capture, such as an import, which doesn't need to be
+---changed.
+---@param position Position The position of the reference
+---@return boolean
+local function is_ignored(position)
+  vim.fn.bufload(position.bufnr)
+
+  local query = get_queries(position.bufnr)
+  local node = get_node_at(position.bufnr, position.location)
+  if query == nil or node == nil then
+    return false
+  end
+
+  local row, col = position.location[1], position.location[2]
+  for id, ignored in
+    query:iter_captures(node:tree():root(), position.bufnr, row, row + 1)
+  do
+    if
+      query.captures[id] == "reference.ignore"
+      and ts.node_contains(ignored, { row, col, row, col })
+    then
+      return true
+    end
+  end
+
+  return false
+end
+
 ---Get the text edits that need to be done to change an argument
 ---@param position Position position of where the change should be done
 ---@param changes Change[] The swaps that are required to change
@@ -451,6 +480,10 @@ end
 --- @param positions Position[]
 --- @param changes Change[]
 local function update_at_positions(positions, changes)
+  positions = vim.tbl_filter(function(position)
+    return not is_ignored(position)
+  end, positions)
+
   local global_text_edits = {}
   for _, position in ipairs(positions) do
     local text_edits = get_text_edits(position, changes)
