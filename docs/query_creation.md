@@ -63,6 +63,12 @@ where the arguments are supposed to go if there are not parameters.
 
 This uses the start range of the capture to find where to place the arguments.
 
+## 5. Ignoring references
+
+Changing a function fails if any of its references isn't a function call or
+declaration. References that don't need to be changed, such as imports, can be
+skipped by capturing the node that they're in with `@reference.ignore`.
+
 ## Match from the root of function declaration/argument
 **NOTE:** When matching function arguments or function names, match them from
 the root of the function declaration/call, as shown below, as to be able to 
@@ -110,6 +116,9 @@ match the identifier as well as the argument.
 (call_expression
   function: (identifier) @function_name
 ) @call.outer
+
+; Skip references in imports
+(use_declaration) @reference.ignore
 ```
 
 If you have written a nice query, please contribute it here :)

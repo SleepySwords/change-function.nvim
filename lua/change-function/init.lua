@@ -238,6 +238,56 @@ local function get_signature_info(node, bufnr, position)
   }
 end
 
+---Get the node at the position, including nodes of injected languages, so
+---that function calls inside of injected code can be found as well.
+---@param bufnr integer The buffer to get the node from
+---@param pos integer[] The (0-indexed) position of the node
+---@return TSNode?
+local function get_node_at(bufnr, pos)
+  local ok, parser = pcall(ts.get_parser, bufnr)
+  if not ok or parser == nil then
+    return nil
+  end
+
+  -- Injections are only parsed for the range that is passed
+  parser:parse({ pos[1], 0, pos[1] + 1, 0 })
+
+  return ts.get_node({
+    pos = pos,
+    bufnr = bufnr,
+    ignore_injections = false,
+  })
+end
+
+---Whether the reference at the position is inside of a node with the
+---`@reference.ignore` capture, such as an import, which doesn't need to be
+---changed.
+---@param position Position The position of the reference
+---@return boolean
+local function is_ignored(position)
+  vim.fn.bufload(position.bufnr)
+
+  local query = get_queries(position.bufnr)
+  local node = get_node_at(position.bufnr, position.location)
+  if query == nil or node == nil then
+    return false
+  end
+
+  local row, col = position.location[1], position.location[2]
+  for id, ignored in
+    query:iter_captures(node:tree():root(), position.bufnr, row, row + 1)
+  do
+    if
+      query.captures[id] == "reference.ignore"
+      and ts.node_contains(ignored, { row, col, row, col })
+    then
+      return true
+    end
+  end
+
+  return false
+end
+
 ---Get the text edits that need to be done to change an argument
 ---@param position Position position of where the change should be done
 ---@param changes Change[] The swaps that are required to change
@@ -246,12 +296,7 @@ local function get_text_edits(position, changes)
   vim.fn.bufload(position.bufnr)
 
   local pos = position.location
-  vim.treesitter.get_parser(position.bufnr):parse()
-  local matched_node = ts.get_node({
-    pos = pos,
-    bufnr = position.bufnr,
-    lang = vim.bo[position.bufnr].filetype,
-  })
+  local matched_node = get_node_at(position.bufnr, pos)
   if matched_node == nil then
     print_error(
       string.format(
@@ -435,6 +480,10 @@ end
 --- @param positions Position[]
 --- @param changes Change[]
 local function update_at_positions(positions, changes)
+  positions = vim.tbl_filter(function(position)
+    return not is_ignored(position)
+  end, positions)
+
   local global_text_edits = {}
   for _, position in ipairs(positions) do
     local text_edits = get_text_edits(position, changes)
@@ -467,11 +516,7 @@ local function update_at_positions(positions, changes)
 end
 
 local function change_function_internal(bufnr, location, positions)
-  local node = ts.get_node({
-    bufnr = bufnr,
-    pos = location,
-    lang = vim.bo[bufnr].filetype,
-  })
+  local node = get_node_at(bufnr, location)
   if node == nil then
     return
   end
